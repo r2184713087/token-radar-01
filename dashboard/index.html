@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Radar — pre-token protocols ranked by implied value</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="mark">◉</div>
+    <div>
+      <h1>TOKEN RADAR</h1>
+      <p class="sub">Which pre-token protocol is worth farming next — and what to do about it</p>
+    </div>
+  </div>
+  <div class="counts" id="counts"></div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button data-tab="board" class="active">Pre-token board</button>
+  <button data-tab="live">Already launched · reference</button>
+</nav>
+
+<section class="controls" id="controls">
+  <input id="q" type="search" placeholder="Search name or slug…" aria-label="Search protocols">
+  <select id="cat" aria-label="Category"><option value="">All categories</option></select>
+  <select id="chain" aria-label="Chain"><option value="">All chains</option></select>
+  <label class="check"><input id="wl" type="checkbox"> Watchlist only</label>
+  <select id="sort" aria-label="Sort by">
+    <option value="implied">Sort: implied value</option>
+    <option value="tvl">Sort: TVL</option>
+    <option value="growth">Sort: 7-day growth</option>
+    <option value="age">Sort: age</option>
+  </select>
+</section>
+
+<main>
+  <p class="meta" id="meta"></p>
+  <div class="wrap">
+    <div class="tscroll">
+    <table id="board">
+      <colgroup id="cols"></colgroup>
+      <thead><tr>
+        <th data-sort="rank">#</th><th>Protocol</th><th>Category</th><th>Chains</th>
+        <th data-sort="tvl">TVL</th><th data-sort="growth">7d</th><th data-sort="age">Age</th>
+        <th data-sort="implied">Implied value</th><th>Signal</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    </div>
+    <aside id="detail" class="detail" aria-live="polite"></aside>
+  </div>
+  <p class="more" id="more"></p>
+</main>
+
+<section class="method">
+  <h2>How the radar ranks</h2>
+  <p><strong>Implied value = TVL × category multiple × launchability × growth × maturity × reach.</strong>
+  TVL is the anchor. The category multiple is an FDV/TVL prior per category (DEXs 0.30, lending 0.28,
+  bridges 0.05, exchanges 0.02). Launchability discounts wrapped, staked and bridged products, versioned
+  deployments and exchanges, whose token already trades or belongs to a parent. Growth is the snapshot's
+  own 7-day TVL change, clamped to −30%…+60%. Maturity rises with days since listing (0.75–1.20 over three
+  years). Reach nudges multi-chain protocols up. No name is ever special-cased: the same function scores
+  all 614 pre-token protocols, and every row's detail view shows its own breakdown.</p>
+  <p>The board covers the whole pre-token universe, watchlist (40) included. The “Already launched” tab
+  lists the 24 largest protocols whose token already trades, at their market cap — a reference, never a
+  ranking. An implied value is this radar's own model claim, not a prediction that a token will launch,
+  and never financial advice. Data: DefiLlama snapshot <span id="asof"></span>; the snapshot never moves.</p>
+</section>
+
+<footer>Token Radar · model radar-2 · built from the sealed snapshot only · no network, no prices fetched live</footer>
+
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
