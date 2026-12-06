@@ -24,7 +24,7 @@
 //   reach             0.98 to 1.06 by how many chains carry its TVL: multi-chain
 //                     protocols reach more farmers.
 //
-// The board ranks every pre-token protocol in the snapshot (614 of 758), not
+// The board ranks every pre-token protocol in the snapshot (342 of 758), not
 // just the 40 on the watchlist: the watchlist is a floor, never a ceiling, and
 // a radar that only lists what the house already named finds nothing early.
 // Protocols whose token already trades are kept apart in a "live" reference
@@ -32,6 +32,11 @@
 //
 // Farm plans are generated per protocol from its category and chains, with
 // concrete capital, gas and time, so the board is a plan, not a price list.
+// The top 20 rows carry a sixth step, an individual net check: the plan's
+// own gas bill plus the idle-capital cost of its holding period at a 4%/yr
+// reference rate, and the break-even airdrop the wallet has to clear.
+// Rows below the top 20 share the same five-step template and the same
+// cost basis (capital bands, chain gas table, reference rate).
 
 export interface SnapshotProtocol {
   slug: string;
@@ -298,7 +303,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     name: p.name,
     rank: i + 1,
     implied_value_usd: v.implied,
-    farm_steps: farmSteps(p, v.age),
+    farm_steps: farmSteps(p, v.age, i < 20 ? { rank: i + 1, implied: v.implied } : undefined),
     category: p.category,
     chains: p.chains,
     tvl_usd: p.tvl_usd,
@@ -333,15 +338,49 @@ export function liveRows(snapshot: Snapshot): LiveRow[] {
     }));
 }
 
+/** The snapshot audit: every protocol in the snapshot accounted for once. */
+export interface AuditData {
+  /** Protocols in the snapshot. */
+  snapshot_protocols: number;
+  /** Rows on the pre-token board (no token recorded). */
+  ranked: number;
+  /** Protocols whose token already trades, with a market cap recorded. */
+  already_trading: number;
+  /** Protocols carrying a token symbol but no market cap of their own:
+   * versions and deployments of already-tokened protocols. Not ranked
+   * (a token exists) and not in the live set (no market cap recorded). */
+  tokened_without_mcap: number;
+  /** Ranked rows the launchability rules discount, with a named reason. */
+  discounted: number;
+  /** Of the discounted rows, the wrapped / staked / bridged products of
+   * tokens that already trade (incl. liquid staking receipts and
+   * stablecoin wrappers), all at a launchability factor of 0.05 or less. */
+  derivatives_flagged: number;
+  /** Ranked rows carrying the "Unlikely" verdict. */
+  unlikely: number;
+  watchlist_covered: number;
+  watchlist_total: number;
+}
+
 export interface RadarData {
   as_of: string;
   model_version: string;
   board: BoardRow[];
   live: LiveRow[];
   counts: { protocols: number; pre_token: number; watchlist: number; live: number };
+  audit: AuditData;
   early_size: number;
   live_size: number;
 }
+
+/** The launchability reasons that mark a wrapped / staked / bridged
+ * product of a token that already trades (see launchability above). */
+const DERIVATIVE_REASONS = new Set([
+  'a wrapped or staked product: the underlying token already trades',
+  'a stablecoin wrapper: the wrapped stablecoin already trades',
+  'a liquid staking or restaking receipt: the staked asset already trades',
+  'a bridge: it moves other tokens rather than issuing its own',
+]);
 
 export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
   board: BoardRow[];
@@ -349,6 +388,20 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
 } {
   const board = buildBoard(snapshot, model);
   const live = liveRows(snapshot);
+  const audit: AuditData = {
+    snapshot_protocols: snapshot.protocols.length,
+    ranked: board.length,
+    already_trading: snapshot.protocols.filter((p) => p.mcap_usd !== null).length,
+    tokened_without_mcap: snapshot.protocols.filter((p) => !isPreToken(p) && p.mcap_usd === null)
+      .length,
+    discounted: board.filter((r) => r.launch_reason !== null).length,
+    derivatives_flagged: snapshot.protocols.filter(
+      (p) => isPreToken(p) && DERIVATIVE_REASONS.has(launchability(p).reason ?? ''),
+    ).length,
+    unlikely: board.filter((r) => r.verdict === 'Unlikely').length,
+    watchlist_covered: board.filter((r) => r.on_watchlist).length,
+    watchlist_total: snapshot.watchlist.length,
+  };
   const radar: RadarData = {
     as_of: snapshot.as_of,
     model_version: MODEL_VERSION,
@@ -360,6 +413,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
       watchlist: snapshot.watchlist.length,
       live: live.length,
     },
+    audit,
     early_size: board.filter((r) => !r.on_watchlist).length,
     live_size: live.length,
   };
@@ -425,6 +479,25 @@ function gasFor(chain: string): string {
   }
   if (chain === 'BSC' || chain === 'Binance') return 'under $1 per transaction';
   return 'about $1–$5 per transaction';
+}
+
+/** The dollar midpoint of the gasFor band, for the net check's arithmetic. */
+function gasUsdFor(chain: string): number {
+  if (chain === 'Ethereum') return 15;
+  if (chain === 'Solana') return 0.05;
+  if (chain === 'Base' || chain === 'Arbitrum' || chain === 'Optimism' || chain === 'Polygon') {
+    return 0.5;
+  }
+  if (chain === 'BSC' || chain === 'Binance') return 0.5;
+  return 3;
+}
+
+/** Idle-capital reference rate for the net check: what the same dollars
+ * would earn parked in a cash-like yield for the holding period. */
+const REFERENCE_RATE_YR = 0.04;
+
+function fmtUsd(n: number): string {
+  return n < 10 ? `$${n.toFixed(2)}` : `$${Math.round(n).toLocaleString('en-US')}`;
 }
 
 function holdDaysFor(age: number | null): number {
@@ -506,8 +579,42 @@ function actionFor(p: SnapshotProtocol, capital: number, chain: string): string 
   return `Use ${name} on ${chain} with about $${capital} at least once a week: deposit, transact and keep the position open, so the wallet builds a history with the protocol.`;
 }
 
-/** Five concrete steps for one protocol, each 20 to 600 characters. */
-export function farmSteps(p: SnapshotProtocol, age: number | null): string[] {
+export interface NetContext {
+  rank: number;
+  implied: number;
+}
+
+/**
+ * The individual net check carried by the top 20 rows: this plan's own
+ * gas bill (setup, one action a week, unwind) plus the idle-capital cost
+ * of its holding period at REFERENCE_RATE_YR, and the break-even airdrop
+ * the wallet has to clear. Every figure comes from the row's own plan.
+ */
+function netStep(p: SnapshotProtocol, age: number | null, net: NetContext): string {
+  const chain = p.chains[0] ?? 'Ethereum';
+  const capital = capitalFor(p);
+  const hold = holdDaysFor(age);
+  const txs = Math.ceil(hold / 7) + 2;
+  const gasTotal = gasUsdFor(chain) * txs;
+  const idleCost = capital * REFERENCE_RATE_YR * (hold / 365);
+  const allIn = gasTotal + idleCost;
+  const pct = ((allIn / capital) * 100).toFixed(1);
+  return (
+    `Net check, rank #${net.rank}: this plan keeps ${fmtUsd(capital)} working for ${hold} days on ${chain}. ` +
+    `Gas at ${gasFor(chain)} comes to about ${fmtUsd(gasTotal)} over ~${txs} transactions (setup, weekly repeats, unwind), ` +
+    `and parking ${fmtUsd(capital)} for ${hold} days costs about ${fmtUsd(idleCost)} of idle-capital yield at a 4%/yr reference rate — ` +
+    `an all-in cost of about ${fmtUsd(allIn)}, or ${pct}% of the capital. Break-even: the farm nets positive only if this wallet's ` +
+    `eventual airdrop tops ${fmtUsd(allIn)}; under that it was a yield play, not a windfall.`
+  );
+}
+
+/** Five concrete steps for one protocol, each 20 to 600 characters.
+ * With a NetContext (the top 20 rows) a sixth, individual net check follows. */
+export function farmSteps(
+  p: SnapshotProtocol,
+  age: number | null,
+  net?: NetContext,
+): string[] {
   const chain = p.chains[0] ?? 'Ethereum';
   const capital = capitalFor(p);
   const hold = holdDaysFor(age);
@@ -517,11 +624,13 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): string[] {
     launch.factor <= 0.1
       ? `Heads-up: ${p.name} is ${launch.reason}, so it is unlikely to issue its own token — treat the steps below as a yield play, or farm the parent protocol instead. Still, set up a fresh wallet with about $${capital} on ${chain} (about 15 minutes).`
       : `Set up a fresh wallet you control and fund it with about $${capital} for ${p.name} on ${chain}, plus gas at ${gas}; setup takes about 15 minutes.`;
-  return [
+  const steps = [
     setup,
     actionFor(p, capital, chain),
     `Stay active: repeat the core action at least once a week for ${hold} days, and keep the position open the whole time — airdrop snapshots reward wallets with a history, not one-day visitors.`,
     `Track it weekly: your balance, ${p.name}'s TVL and its announcements; keep a monthly screenshot of your balances in case a snapshot is taken before any announcement.`,
     `To unwind takes a few minutes and gas at ${gas}. Risks: ${riskFor(p.category)}; never deposit more than you can afford to lose — an implied value is this radar's model claim, not a promise of a token.`,
   ];
+  if (net !== undefined) steps.push(netStep(p, age, net));
+  return steps;
 }
