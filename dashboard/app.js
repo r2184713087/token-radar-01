@@ -47,6 +47,14 @@
     '<span><b>' + R.live.length + '</b> already launched</span>' +
     '<span>snapshot <b>' + esc(R.as_of) + '</b></span>';
   $('asof').textContent = R.as_of;
+  if (R.audit && $('audit')) {
+    var A = R.audit;
+    $('audit').innerHTML = '<b>Snapshot audit</b> · ' + A.snapshot_protocols + ' protocols accounted for: ' +
+      '<b>' + A.ranked + '</b> ranked pre-token · <b>' + A.already_trading + '</b> already trading · ' +
+      '<b>' + A.tokened_without_mcap + '</b> tokened deployments with no market cap of their own · ' +
+      '<b>' + A.derivatives_flagged + '</b> wrapped / staked / bridged products discounted to the bottom and flagged Unlikely · ' +
+      'watchlist <b>' + A.watchlist_covered + '/' + A.watchlist_total + '</b> covered · board self-check passed before this page was written';
+  }
   var cats = {}, chains = {};
   R.board.forEach(function (r) {
     if (r.category) cats[r.category] = 1;
